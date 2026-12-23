@@ -304,6 +304,17 @@ thead th{
   font-size:11px;
 }
 
+
+.placement-rank{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:44px;padding:5px 9px;border-radius:999px;
+  font-weight:800;border:1px solid var(--line);background:#111318;
+}
+.placement-rank.top1{background:#4a3710;border-color:#8b691f;color:#ffe58a}
+.placement-rank.top2{background:#2f3338;border-color:#60666d;color:#e7ebef}
+.placement-rank.top3{background:#4a2b17;border-color:#84502d;color:#f0ba8a}
+.placement-unset{color:var(--muted);font-style:italic}
+
 </style>
 </head><body><div class="app">
 <div class="top"><div class="brand brand-enhanced">
@@ -619,6 +630,40 @@ thead th{
 </section>
 
 <section id="tab-tournaments" class="hidden">
+
+<div class="card">
+  <h2>Colocação nos torneios</h2>
+  <p class="hint">Informe a colocação final do jogador em cada torneio. A lista abaixo é ordenada automaticamente da melhor para a pior colocação.</p>
+  <div class="piece-stat-controls">
+    <div class="field">
+      <label>Torneio / Evento</label>
+      <select id="placementTournamentFilter"></select>
+    </div>
+    <div class="field">
+      <label>Colocação final</label>
+      <input id="tournamentPlacementInput" type="number" min="1" step="1" placeholder="Ex.: 1">
+    </div>
+  </div>
+  <div class="toolbar" style="margin-top:10px">
+    <button class="btn primary" id="saveTournamentPlacement" type="button">Salvar colocação</button>
+    <button class="btn ghost" id="clearTournamentPlacement" type="button">Remover colocação</button>
+    <span id="tournamentPlacementMsg" class="hint"></span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Colocações nos torneios</h2>
+  <div class="tablewrap ranking-scroll-wrap">
+    <table>
+      <thead><tr>
+        <th>Colocação</th><th>Torneio</th><th>Batalhas</th><th>Vitórias</th><th>Derrotas</th>
+        <th>Aproveitamento</th><th>PF</th><th>PS</th><th>Saldo</th><th>MVP</th>
+      </tr></thead>
+      <tbody id="tournamentPlacementBody"></tbody>
+    </table>
+  </div>
+</div>
+
 
 <div class="card">
   <h2>Panorama dos torneios competitivos</h2>
@@ -1529,6 +1574,106 @@ function pointsScoredByBattle(b){
 function pointsConcededByBattle(b){
   return b.result==='Derrota' ? standardFinishPoints(b.finish) : 0;
 }
+
+const TOURNAMENT_PLACEMENTS_KEY='beyjournal_x_tournament_placements_v1';
+let tournamentPlacements={};
+
+function loadTournamentPlacements(){
+  try{
+    const raw=JSON.parse(localStorage.getItem(TOURNAMENT_PLACEMENTS_KEY)||'{}');
+    tournamentPlacements=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
+  }catch(_){tournamentPlacements={}}
+}
+function saveTournamentPlacements(){
+  localStorage.setItem(TOURNAMENT_PLACEMENTS_KEY,JSON.stringify(tournamentPlacements));
+}
+function placementForTournament(name){
+  const v=Number(tournamentPlacements[String(name||'').trim()]);
+  return Number.isInteger(v)&&v>0?v:null;
+}
+function placementLabel(v){
+  return v?`${v}º`:'Não informada';
+}
+function compareTournamentPlacement(a,b){
+  const pa=placementForTournament(a[0]),pb=placementForTournament(b[0]);
+  if(pa!==null&&pb!==null&&pa!==pb)return pa-pb;
+  if(pa!==null&&pb===null)return -1;
+  if(pa===null&&pb!==null)return 1;
+  return b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR');
+}
+function renderPlacementTournamentFilter(){
+  const sel=$('placementTournamentFilter');if(!sel)return;
+  const rows=tournamentNames(),prev=sel.value;
+  sel.innerHTML=rows.length?rows.map(([name,n])=>{
+    const p=placementForTournament(name);
+    return `<option value="${esc(name)}">${p?placementLabel(p)+' — ':''}${esc(name)} — ${n} batalha${n===1?'':'s'}</option>`;
+  }).join(''):'<option value="">Nenhum torneio registrado</option>';
+  if(rows.some(([name])=>name===prev))sel.value=prev;
+  updateTournamentPlacementInput();
+}
+function updateTournamentPlacementInput(){
+  const name=$('placementTournamentFilter')?.value||'';
+  const input=$('tournamentPlacementInput');if(!input)return;
+  const p=placementForTournament(name);
+  input.value=p??'';
+}
+function saveTournamentPlacementFromForm(){
+  const name=$('placementTournamentFilter')?.value||'';
+  const input=$('tournamentPlacementInput'),msg=$('tournamentPlacementMsg');
+  if(!name){if(msg)msg.textContent='Selecione um torneio.';return}
+  const value=Number(input?.value);
+  if(!Number.isInteger(value)||value<1){if(msg)msg.textContent='Informe uma colocação válida a partir de 1.';return}
+  tournamentPlacements[name]=value;
+  saveTournamentPlacements();
+  if(msg)msg.textContent=`${name}: ${placementLabel(value)} lugar salvo.`;
+  refreshTournamentFilter();
+}
+function clearTournamentPlacementFromForm(){
+  const name=$('placementTournamentFilter')?.value||'',msg=$('tournamentPlacementMsg');
+  if(!name)return;
+  delete tournamentPlacements[name];
+  saveTournamentPlacements();
+  if(msg)msg.textContent=`Colocação removida de ${name}.`;
+  refreshTournamentFilter();
+}
+function tournamentPlacementRows(){
+  const groups={};
+  data.filter(b=>normalizeMode(b)==='Competitiva').forEach(b=>{
+    const name=String(b.tournament||'').trim();if(!name)return;
+    (groups[name]??=[]).push(b);
+  });
+  // Include tournament names that may currently only have training records.
+  tournamentNames().forEach(([name])=>groups[name]??=[]);
+  return Object.entries(groups).map(([name,rows])=>{
+    const n=rows.length,w=rows.filter(x=>x.result==='Vitória').length,l=rows.filter(x=>x.result==='Derrota').length;
+    const pf=rows.reduce((s,b)=>s+pointsScoredByBattle(b),0),ps=rows.reduce((s,b)=>s+pointsConcededByBattle(b),0);
+    const mvp=tournamentMvp(rows);
+    return {name,placement:placementForTournament(name),n,w,l,pf,ps,mvp};
+  }).sort((a,b)=>{
+    if(a.placement!==null&&b.placement!==null&&a.placement!==b.placement)return a.placement-b.placement;
+    if(a.placement!==null&&b.placement===null)return -1;
+    if(a.placement===null&&b.placement!==null)return 1;
+    return a.name.localeCompare(b.name,'pt-BR');
+  });
+}
+function renderTournamentPlacementTable(){
+  const body=$('tournamentPlacementBody');if(!body)return;
+  const rows=tournamentPlacementRows();
+  body.innerHTML=rows.length?rows.map(x=>{
+    const rate=x.n?Math.round(x.w/x.n*100):0,saldo=x.pf-x.ps;
+    const p=x.placement;
+    const cls=p===1?'top1':p===2?'top2':p===3?'top3':'';
+    const phtml=p?`<span class="placement-rank ${cls}">${placementLabel(p)}</span>`:'<span class="placement-unset">Não informada</span>';
+    const mvp=x.mvp?esc(x.mvp.name||comboLabelFromKey(x.mvp.key)):'—';
+    return `<tr>
+      <td>${phtml}</td><td><b>${esc(x.name)}</b></td><td>${x.n}</td>
+      <td class="winText">${x.w}</td><td class="lossText">${x.l}</td><td><b>${rate}%</b></td>
+      <td>${x.pf}</td><td>${x.ps}</td><td class="${saldo>=0?'winText':'lossText'}"><b>${saldo>0?'+':''}${saldo}</b></td>
+      <td>${mvp}</td>
+    </tr>`;
+  }).join(''):'<tr><td colspan="10" class="empty">Nenhum torneio registrado.</td></tr>';
+}
+
 function tournamentNames(){
   const m={};
   data.forEach(b=>{
@@ -1536,7 +1681,7 @@ function tournamentNames(){
     if(!name)return;
     m[name]=(m[name]||0)+1;
   });
-  return Object.entries(m).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'pt-BR'));
+  return Object.entries(m).sort(compareTournamentPlacement);
 }
 
 function competitiveTournamentGroups(){
@@ -1611,11 +1756,13 @@ function renderSelectedTournamentMvp(ds){
 
 function refreshTournamentFilter(){
   renderTournamentOverview();
+  renderPlacementTournamentFilter();
+  renderTournamentPlacementTable();
   const rows=tournamentNames(),prev=$('tournamentStatsFilter')?.value||'';
   const sel=$('tournamentStatsFilter');
   if(!sel)return;
   sel.innerHTML=rows.length
-    ? rows.map(([name,n])=>`<option value="${esc(name)}">${esc(name)} — ${n} batalha${n===1?'':'s'}</option>`).join('')
+    ? rows.map(([name,n])=>{const p=placementForTournament(name);return `<option value="${esc(name)}">${p?placementLabel(p)+' — ':''}${esc(name)} — ${n} batalha${n===1?'':'s'}</option>`}).join('')
     : '<option value="">Nenhum torneio registrado</option>';
   if(rows.some(([name])=>name===prev))sel.value=prev;
   renderTournamentStats();
@@ -1994,7 +2141,7 @@ function csv(){const cols=['mode','tournament','game','round','lockChip','blade'
 function bindTabNavigation(){
  document.querySelectorAll('.nav button').forEach(btn=>btn.onclick=()=>{document.querySelectorAll('.nav button').forEach(x=>x.classList.remove('active'));btn.classList.add('active');['new','combo-tests','history','stats','test-stats','tournaments','pieces'].forEach(t=>$('tab-'+t).classList.toggle('hidden',t!==btn.dataset.tab));if(btn.dataset.tab==='history')renderHistory();if(btn.dataset.tab==='stats')renderStats();if(btn.dataset.tab==='combo-tests'){refreshTestPieceSelects();renderTestOpponentCards();}if(btn.dataset.tab==='test-stats')renderTestStats();if(btn.dataset.tab==='tournaments')refreshTournamentFilter()});
 }
-function init(){bindTabNavigation();load();loadCollection();loadFavoriteCombos();loadOpponentPresets();loadCustomTestOpponents();refreshBattleDatalists();bindPieceDropdowns();refreshTestPieceSelects();renderPieces();renderCollection();setTimeout(()=>hydratePieceImages($('tab-pieces')),0);renderOpponentPresets();refreshOpponentPresetMenu();renderFavoriteCombos();refreshComboQuickMenus();renderAll();updateResultUI();updateFavoritePreview();
+function init(){bindTabNavigation();load();loadCollection();loadFavoriteCombos();loadOpponentPresets();loadCustomTestOpponents();loadTournamentPlacements();refreshBattleDatalists();bindPieceDropdowns();refreshTestPieceSelects();renderPieces();renderCollection();setTimeout(()=>hydratePieceImages($('tab-pieces')),0);renderOpponentPresets();refreshOpponentPresetMenu();renderFavoriteCombos();refreshComboQuickMenus();renderAll();updateResultUI();updateFavoritePreview();
  
  document.querySelectorAll('[data-add-piece]').forEach(btn=>btn.onclick=()=>{
    const type=btn.dataset.addPiece;
@@ -2028,7 +2175,7 @@ $('saveCurrentOpponentPreset').onclick=saveOpponentPresetFromForm;
 $('saveFavoriteCombo').onclick=saveCurrentFavorite;
 ['lockChipSelect','bladeSelect','overBladeSelect','metalBladeSelect','assistBladeSelect','ratchetSelect','bitSelect','lockChipManual','bladeManual','overBladeManual','metalBladeManual','assistBladeManual','ratchetManual','bitManual'].forEach(id=>{const e=$(id);if(e)e.addEventListener('input',updateFavoritePreview)});
 $('battleMode').onchange=()=>{if($('battleMode').value==='__tests__'){document.querySelector('[data-tab="combo-tests"]').click();$('battleMode').value='Competitiva';}};
-$('winBtn').onclick=()=>{currentResult='Vitória';updateResultUI()};$('lossBtn').onclick=()=>{currentResult='Derrota';updateResultUI()};$('finish').onchange=updateResultUI;$('saveBtn').onclick=addBattle;$('clearBtn').onclick=clearForm;['search','filterMode','filterResult','filterFinish'].forEach(x=>$(x).addEventListener('input',renderHistory));$('tournamentStatsFilter').onchange=renderTournamentStats;$('tournamentModeFilter').onchange=renderTournamentStats;$('statsScope').onchange=renderStats;$('matchupUserComboFilter').onchange=renderMatchupDetail;$('matchupOpponentFilter').onchange=renderMatchupDetail;$('matchupMinBattles').onchange=renderMatchupRanking;document.querySelectorAll('[data-matchup-sort]').forEach(th=>th.addEventListener('click',()=>setMatchupRankingSort(th.dataset.matchupSort)));$('opponentComboFilter').onchange=renderOpponentDetail;$('opponentMinBattles').onchange=renderOpponentRanking;document.querySelectorAll('[data-opponent-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('opponent',th.dataset.opponentSort,renderOpponentRanking)));$('comboNameFilter').onchange=renderComboDetail;$('comboMinBattles').onchange=renderComboRanking;document.querySelectorAll('[data-combo-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('combo',th.dataset.comboSort,renderComboRanking)));$('pieceTypeFilter').onchange=refreshPieceNames;$('pieceNameFilter').onchange=renderPieceDetail;$('pieceRankingType').onchange=renderPieceRanking;document.querySelectorAll('[data-piece-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('piece',th.dataset.pieceSort,renderPieceRanking)));document.querySelectorAll('[data-testcombo-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('testCombo',th.dataset.testcomboSort,renderTestStats)));$('exportCsv').onclick=()=>dl('beyblade_x_batalhas.csv',csv(),'text/csv;charset=utf-8');$('exportJson').onclick=()=>dl('beyblade_x_backup.json',JSON.stringify({battles:data,collection,favoriteCombos,opponentPresets,customTestOpponents},null,2),'application/json');$('importJson').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const v=JSON.parse(rd.result);const battles=Array.isArray(v)?v:v.battles;if(!Array.isArray(battles))throw 0;if(confirm('Substituir o histórico atual pelo backup selecionado?')){data=battles;if(v&&v.collection){COLLECTION_TYPES.forEach(k=>collection[k]=Array.isArray(v.collection[k])?v.collection[k]:[]);saveCollection();renderCollection();refreshBattleDatalists();}if(v&&Array.isArray(v.favoriteCombos)){favoriteCombos=v.favoriteCombos;saveFavoriteCombos();renderFavoriteCombos();refreshComboQuickMenus();}if(v&&Array.isArray(v.opponentPresets)){opponentPresets=v.opponentPresets;saveOpponentPresets();renderOpponentPresets();refreshOpponentPresetMenu();}if(v&&Array.isArray(v.customTestOpponents)){customTestOpponents=v.customTestOpponents.map(x=>String(x||'').trim()).filter(Boolean);saveCustomTestOpponents();}save();renderAll();alert('Backup importado.')}}catch(_){alert('Arquivo JSON inválido.')}};rd.readAsText(f);e.target.value=''};
+$('winBtn').onclick=()=>{currentResult='Vitória';updateResultUI()};$('lossBtn').onclick=()=>{currentResult='Derrota';updateResultUI()};$('finish').onchange=updateResultUI;$('saveBtn').onclick=addBattle;$('clearBtn').onclick=clearForm;['search','filterMode','filterResult','filterFinish'].forEach(x=>$(x).addEventListener('input',renderHistory));$('placementTournamentFilter').onchange=updateTournamentPlacementInput;$('saveTournamentPlacement').onclick=saveTournamentPlacementFromForm;$('clearTournamentPlacement').onclick=clearTournamentPlacementFromForm;$('tournamentStatsFilter').onchange=renderTournamentStats;$('tournamentModeFilter').onchange=renderTournamentStats;$('statsScope').onchange=renderStats;$('matchupUserComboFilter').onchange=renderMatchupDetail;$('matchupOpponentFilter').onchange=renderMatchupDetail;$('matchupMinBattles').onchange=renderMatchupRanking;document.querySelectorAll('[data-matchup-sort]').forEach(th=>th.addEventListener('click',()=>setMatchupRankingSort(th.dataset.matchupSort)));$('opponentComboFilter').onchange=renderOpponentDetail;$('opponentMinBattles').onchange=renderOpponentRanking;document.querySelectorAll('[data-opponent-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('opponent',th.dataset.opponentSort,renderOpponentRanking)));$('comboNameFilter').onchange=renderComboDetail;$('comboMinBattles').onchange=renderComboRanking;document.querySelectorAll('[data-combo-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('combo',th.dataset.comboSort,renderComboRanking)));$('pieceTypeFilter').onchange=refreshPieceNames;$('pieceNameFilter').onchange=renderPieceDetail;$('pieceRankingType').onchange=renderPieceRanking;document.querySelectorAll('[data-piece-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('piece',th.dataset.pieceSort,renderPieceRanking)));document.querySelectorAll('[data-testcombo-sort]').forEach(th=>th.addEventListener('click',()=>setGenericRankingSort('testCombo',th.dataset.testcomboSort,renderTestStats)));$('exportCsv').onclick=()=>dl('beyblade_x_batalhas.csv',csv(),'text/csv;charset=utf-8');$('exportJson').onclick=()=>dl('beyblade_x_backup.json',JSON.stringify({battles:data,collection,favoriteCombos,opponentPresets,customTestOpponents,tournamentPlacements},null,2),'application/json');$('importJson').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const v=JSON.parse(rd.result);const battles=Array.isArray(v)?v:v.battles;if(!Array.isArray(battles))throw 0;if(confirm('Substituir o histórico atual pelo backup selecionado?')){data=battles;if(v&&v.collection){COLLECTION_TYPES.forEach(k=>collection[k]=Array.isArray(v.collection[k])?v.collection[k]:[]);saveCollection();renderCollection();refreshBattleDatalists();}if(v&&Array.isArray(v.favoriteCombos)){favoriteCombos=v.favoriteCombos;saveFavoriteCombos();renderFavoriteCombos();refreshComboQuickMenus();}if(v&&Array.isArray(v.opponentPresets)){opponentPresets=v.opponentPresets;saveOpponentPresets();renderOpponentPresets();refreshOpponentPresetMenu();}if(v&&Array.isArray(v.customTestOpponents)){customTestOpponents=v.customTestOpponents.map(x=>String(x||'').trim()).filter(Boolean);saveCustomTestOpponents();}if(v&&v.tournamentPlacements&&typeof v.tournamentPlacements==='object'&&!Array.isArray(v.tournamentPlacements)){tournamentPlacements=v.tournamentPlacements;saveTournamentPlacements();}save();renderAll();alert('Backup importado.')}}catch(_){alert('Arquivo JSON inválido.')}};rd.readAsText(f);e.target.value=''};
 }
 init();
 </script>

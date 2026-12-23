@@ -257,3 +257,16 @@ Correções:
 - navegação das abas agora é registrada no início da inicialização
 - rankings uniformizados mantidos
 - cache da PWA atualizado
+
+ATUALIZAÇÃO — COLOCAÇÃO NOS TORNEIOS
+
+- Nova informação persistente de colocação final por torneio.
+- Cadastro na aba Torneios, escolhendo o evento e informando 1, 2, 3 etc.
+- Botão para remover uma colocação informada.
+- Nova tabela Colocações nos torneios.
+- Torneios são listados da melhor para a pior colocação.
+- Eventos sem colocação aparecem ao final.
+- 1º, 2º e 3º lugares recebem destaque visual.
+- A tabela inclui batalhas, vitórias, derrotas, aproveitamento, PF, PS, saldo e MVP.
+- Os seletores da aba Torneios também passam a respeitar a ordem de colocação.
+- Colocações são incluídas no backup JSON e restauradas na importação.
