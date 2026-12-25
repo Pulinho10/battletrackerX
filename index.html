@@ -315,6 +315,21 @@ thead th{
 .placement-rank.top3{background:#4a2b17;border-color:#84502d;color:#f0ba8a}
 .placement-unset{color:var(--muted);font-style:italic}
 
+
+/* Placares em tempo real — Testes de Combos */
+.test-live-summary{margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.test-live-caption{font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.04em;text-transform:uppercase;margin-bottom:8px}
+.test-live-board{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:8px;padding:12px 8px;background:var(--input);border:1px solid var(--line);border-radius:12px;margin:8px 0}
+.test-live-side{text-align:center;min-width:0}
+.test-live-side .test-live-name{font-size:11px;line-height:1.3;color:var(--muted);overflow-wrap:anywhere}
+.test-live-score{font-size:clamp(30px,5vw,46px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1.15;margin:4px 0}
+.test-live-separator{font-size:23px;font-weight:700;color:var(--muted)}
+.test-live-meta{text-align:center;font-size:12px;color:var(--muted);margin:6px 0 10px}
+.test-live-meta b{color:var(--text)}
+.test-live-points{font-size:11px;font-weight:800}
+.finish-action-grid button:disabled{opacity:.45;cursor:not-allowed}
+.test-live-summary .test-live-board{margin-bottom:4px}
+@media(max-width:420px){.test-live-board{gap:5px;padding:10px 5px}.test-live-score{font-size:34px}}
 </style>
 </head><body><div class="app">
 <div class="top"><div class="brand brand-enhanced">
@@ -396,7 +411,7 @@ thead th{
 <section id="tab-combo-tests" class="hidden">
 <div class="card">
   <h2>Testes de Combos</h2>
-  <p class="hint">Escolha somente o combo que será testado. Os oito adversários abaixo são fixos e cada clique registra imediatamente um confronto.</p>
+  <p class="hint">Escolha o combo que será testado. Cada clique registra imediatamente um confronto e atualiza o placar acumulado.</p>
   <div class="quick-combo-panel">
     <div class="field"><label>Usar combo já utilizado</label><select id="testUsedComboSelect"><option value="">Selecione um combo anterior</option></select></div>
     <div class="field"><label>Usar combo favorito</label><select id="testFavoriteComboSelect"><option value="">Selecione um favorito</option></select></div>
@@ -411,14 +426,15 @@ thead th{
     <div class="field"><label>Bit</label><select id="testBit"></select></div>
   </div>
   <div class="test-selected-combo" id="testComboPreview">Selecione o combo a ser testado.</div>
+  <div id="testLiveSummary" class="test-live-summary" aria-live="polite" aria-atomic="true"></div>
   <div class="toolbar" style="margin-top:10px">
     <button class="btn ghost" id="clearTestCombo" type="button">Limpar combo</button>
-    <span id="testSaveMsg" class="hint"></span>
+    <span id="testSaveMsg" class="hint" role="status"></span>
   </div>
 </div>
 <div class="card">
   <h2>Combos oponentes</h2>
-  <p class="hint">Os oito combos originais permanecem fixos. Você também pode adicionar adversários personalizados; eles usarão os mesmos botões de registro por finalização.</p>
+  <p class="hint">Os placares mostram apenas os resultados do combo selecionado contra cada adversário. Adicione adversários personalizados quando desejar.</p>
   <div class="toolbar" style="margin-bottom:12px">
     <input id="customTestOpponentInput" placeholder="Ex.: Silver Wolf 9-60 FB" style="min-width:280px;flex:1">
     <button class="btn primary" id="addCustomTestOpponent" type="button">Adicionar combo personalizado</button>
@@ -1934,7 +1950,9 @@ function fillTestSelect(type,id,emptyLabel,allowNoRatchet=false){
   let opts=`<option value="">${emptyLabel}</option>`;
   if(allowNoRatchet)opts+='<option value="__none__">Sem Ratchet</option>';
   opts+=vals.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('');
+  const previous=sel.value;
   sel.innerHTML=opts;
+  if([...sel.options].some(o=>o.value===previous))sel.value=previous;
 }
 function refreshTestPieceSelects(){
   fillTestSelect('lockChip','testLockChip','— Nenhum —');
@@ -1968,6 +1986,7 @@ function setTestCombo(c){
 function updateTestComboPreview(){
   const c=currentTestCombo(),el=$('testComboPreview');if(!el)return;
   el.innerHTML=c.blade&&c.bit?`<b>Combo em teste:</b> ${esc(comboObjectLabel(c))}`:'Selecione pelo menos Blade e Bit para iniciar os testes.';
+  renderTestOpponentCards();
 }
 function refreshTestQuickMenus(){
   const u=$('testUsedComboSelect'),f=$('testFavoriteComboSelect');if(!u||!f)return;
@@ -1981,22 +2000,41 @@ function clearTestCombo(){
   updateTestComboPreview();
 }
 function finishShort(f){return ({'Spin Finish':'Spin','Over Finish':'Over','Burst Finish':'Burst','Extreme Finish':'Extreme'})[f]||f}
+function liveTestTotals(rows){
+  const w=rows.filter(b=>b.result==='Vitória').length;
+  const l=rows.filter(b=>b.result==='Derrota').length;
+  const pf=rows.reduce((sum,b)=>sum+pointsScoredByBattle(b),0);
+  const ps=rows.reduce((sum,b)=>sum+pointsConcededByBattle(b),0);
+  return {w,l,pf,ps,n:rows.length,rate:rows.length?Math.round(w/rows.length*100):0};
+}
+function liveTestBoard(t,ownLabel,oppLabel){
+  return `<div class="test-live-board">
+    <div class="test-live-side"><div class="test-live-name">${esc(ownLabel)}</div><div class="test-live-score winText">${t.pf}</div><div class="test-live-name">Pontos feitos</div></div>
+    <div class="test-live-separator" aria-hidden="true">:</div>
+    <div class="test-live-side"><div class="test-live-name">${esc(oppLabel)}</div><div class="test-live-score lossText">${t.ps}</div><div class="test-live-name">Pontos sofridos</div></div>
+  </div><div class="test-live-meta"><b>${t.w}V / ${t.l}D</b> · ${t.n} confrontos · ${t.rate}% de vitórias · Saldo <b class="${t.pf>t.ps?'winText':t.pf<t.ps?'lossText':''}">${t.pf>t.ps?'+':''}${t.pf-t.ps}</b></div>`;
+}
 function renderTestOpponentCards(){
   const root=$('testOpponentCards');if(!root)return;
-  const ds=testRecords(),opponents=allConfiguredTestOpponents();
+  const c=currentTestCombo(),selected=Boolean(c.blade&&c.bit),ownKey=selected?comboKey(c):'';
+  const ds=selected?testRecords().filter(b=>comboKey(b)===ownKey):[];
+  const opponents=allConfiguredTestOpponents();
+  const summary=$('testLiveSummary');
+  if(summary)summary.innerHTML=selected
+    ?`<div class="test-live-caption">Placar geral acumulado · todos os adversários</div>${liveTestBoard(liveTestTotals(ds),comboObjectLabel(c),'Todos os adversários')}`
+    :'<div class="test-live-caption">Placar em tempo real</div><div class="hint">Selecione Blade e Bit para visualizar o placar do combo.</div>';
   root.innerHTML=opponents.map((opp,i)=>{
-    const rows=ds.filter(b=>b.opponent===opp),w=rows.filter(b=>b.result==='Vitória').length,l=rows.filter(b=>b.result==='Derrota').length;
-    const rate=rows.length?Math.round(w/rows.length*100):0;
+    const sameOpponent=b=>String(b.opponent||'').trim().toLocaleLowerCase('pt-BR')===opp.trim().toLocaleLowerCase('pt-BR');
+    const rows=ds.filter(sameOpponent),t=liveTestTotals(rows);
     const custom=!isFixedTestOpponent(opp);
-    const winBtns=TEST_FINISHES.map(f=>`<button type="button" class="test-win" onclick='recordComboTest(${JSON.stringify(opp)},"Vitória",${JSON.stringify(f)})'>✓ ${finishShort(f)}<span class="test-finish-label">Vitória</span></button>`).join('');
-    const lossBtns=TEST_FINISHES.map(f=>`<button type="button" class="test-loss" onclick='recordComboTest(${JSON.stringify(opp)},"Derrota",${JSON.stringify(f)})'>✕ ${finishShort(f)}<span class="test-finish-label">Derrota</span></button>`).join('');
-    const remove=custom?`<button type="button" class="test-remove-custom" title="Remover combo personalizado" onclick='removeCustomTestOpponent(${JSON.stringify(opp)})'>Remover</button>`:'';
+    const buttons=(result,cls,icon)=>TEST_FINISHES.map(f=>`<button type="button" class="${cls}" data-test-opp="${esc(opp)}" data-test-result="${result}" data-test-finish="${f}" ${selected?'':'disabled'}>${icon} ${finishShort(f)} <span class="test-live-points">+${standardFinishPoints(f)}</span><span class="test-finish-label">${result}</span></button>`).join('');
+    const remove=custom?`<button type="button" class="test-remove-custom" title="Remover combo personalizado" data-test-remove="${esc(opp)}">Remover</button>`:'';
     const badge=custom?'<span class="test-custom-badge">Personalizado</span>':'';
     return `<div class="test-opponent-card">
-      <div class="test-opponent-head"><div class="test-opponent-title">${i+1}. ${esc(opp)} ${badge}</div>${remove}</div>
-      <div class="test-opponent-stats">${rows.length} testes · ${w}V / ${l}D · ${rate}%</div>
-      <div class="test-result-section"><div class="test-result-caption">VITÓRIA POR</div><div class="finish-action-grid">${winBtns}</div></div>
-      <div class="test-result-section"><div class="test-result-caption">DERROTA POR</div><div class="finish-action-grid">${lossBtns}</div></div>
+      <div class="test-opponent-head"><div class="test-opponent-title">${esc(opp)} ${badge}</div>${remove}</div>
+      ${selected?liveTestBoard(t,'Seu combo',opp):'<div class="test-live-meta">Selecione o combo em teste para exibir o placar.</div>'}
+      <div class="test-result-section"><div class="test-result-caption">VITÓRIA POR</div><div class="finish-action-grid">${buttons('Vitória','test-win','✓')}</div></div>
+      <div class="test-result-section"><div class="test-result-caption">DERROTA POR</div><div class="finish-action-grid">${buttons('Derrota','test-loss','✕')}</div></div>
     </div>`;
   }).join('');
 }
@@ -2165,6 +2203,11 @@ $('testUsedComboSelect').onchange=()=>{const i=+$('testUsedComboSelect').value,r
 $('testFavoriteComboSelect').onchange=()=>{const i=+$('testFavoriteComboSelect').value;if(Number.isInteger(i)&&favoriteCombos[i])setTestCombo(favoriteCombos[i].combo);$('testFavoriteComboSelect').value='';};
 ['testLockChip','testBlade','testOverBlade','testMetalBlade','testAssistBlade','testRatchet','testBit'].forEach(id=>{if($(id))$(id).addEventListener('change',updateTestComboPreview)});
 $('clearTestCombo').onclick=clearTestCombo;
+$('testOpponentCards').addEventListener('click',e=>{
+  const button=e.target.closest('button');if(!button||button.disabled)return;
+  if(button.hasAttribute('data-test-remove'))removeCustomTestOpponent(button.dataset.testRemove);
+  else if(button.hasAttribute('data-test-opp'))recordComboTest(button.dataset.testOpp,button.dataset.testResult,button.dataset.testFinish);
+});
 $('addCustomTestOpponent').onclick=addCustomTestOpponent;
 $('customTestOpponentInput').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addCustomTestOpponent();}});
 $('testStatsComboFilter').onchange=renderSelectedTestComboStats;

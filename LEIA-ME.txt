@@ -270,3 +270,7 @@ ATUALIZAÇÃO — COLOCAÇÃO NOS TORNEIOS
 - A tabela inclui batalhas, vitórias, derrotas, aproveitamento, PF, PS, saldo e MVP.
 - Os seletores da aba Torneios também passam a respeitar a ordem de colocação.
 - Colocações são incluídas no backup JSON e restauradas na importação.
+
+
+ATUALIZAÇÃO — PLACARES DOS TESTES
+O placar mostra pontos acumulados de cada combo selecionado contra cada adversário. O resumo total inclui todos os confrontos registrados desse combo. Os botões registram Spin +1, Over/Burst +2 e Extreme +3 para o lado vencedor. A troca do combo atualiza os placares sem apagar registros. Faça backup JSON antes de migrar para outro local ou navegador.
